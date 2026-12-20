@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Web Screens player</title>
+<style>
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+p { margin: 0; padding-top: 45vh; color: #888; font: 600 24px/1.4 sans-serif; text-align: center; }
+</style>
+</head>
+<body>
+<p id="note">Loading video...</p>
+<script>
+// Web Screens (an s&box Sandbox addon): opens one YouTube video in YouTube's embed player, from a start time.
+//   youtube.html?v=VIDEO_ID&start=SECONDS
+// The game's browser can't open YouTube's embed player by itself: an address opened directly comes with no
+// referrer, and YouTube answers with Error 153. Sent on from this page, the browser gives this page's site as the
+// referrer, and the player plays. It plays as the whole page, not in a frame: the game's browser can draw a frame
+// from another site black.
+(function () {
+  var query = new URLSearchParams(window.location.search);
+  var id = query.get("v") || "";
+  var start = parseInt(query.get("start") || "0", 10);
+
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id)) {
+    document.getElementById("note").textContent = "No video";
+    return;
+  }
+
+  if (!(start >= 0 && start <= 86400)) start = 0;
+
+  window.location.replace("https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0&playsinline=1&start=" + start);
+})();
+</script>
+</body>
+</html>
