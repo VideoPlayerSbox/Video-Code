@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Web Screens test page</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #eee; }
+body { display: flex; gap: 8px; padding: 8px; box-sizing: border-box; }
+#out { flex: 1; margin: 0; column-count: 2; column-gap: 16px; white-space: pre-wrap; word-break: break-all; font: 13px/1.35 monospace; }
+#players { display: flex; flex-direction: column; gap: 8px; }
+#players > div, #players > iframe { width: 320px; height: 180px; background: #000; }
+</style>
+</head>
+<body>
+<pre id="out">Starting...</pre>
+<div id="players"><div id="p1"></div><div id="p2"></div></div>
+<script>
+// Web Screens (an s&box Sandbox addon) test page: what the game's browser supports, and whether YouTube's
+// player plays in it. It runs for 100 seconds. The results show on the page and go after the # in
+// the address, where the addon's debug log records them. The part after the # never leaves the browser.
+//   diag.html             tests with a default video
+//   diag.html?v=VIDEO_ID  tests with that video
+(function () {
+  "use strict";
+  var DEFAULT_VIDEO = "aqz-KE-bpKQ";
+  var RUN_SECONDS = 100;
+  var started = Date.now();
+  function secs() { return Math.round((Date.now() - started) / 100) / 10; }
+
+  var video = new URLSearchParams(location.search).get("v") || DEFAULT_VIDEO;
+  if (!/^[A-Za-z0-9_-]{11}$/.test(video)) video = DEFAULT_VIDEO;
+
+  var results = {};
+  var order = [];
+  function set(key, value) {
+    if (!(key in results)) order.push(key);
+    results[key] = value;
+  }
+  function add(key, text) {
+    var list = results[key] ? String(results[key]).split(" ") : [];
+    if (list.length < 16) list.push(text);
+    set(key, list.join(" "));
+  }
+
+  set("v", video);
+
+  // The browser
+  set("ua", navigator.userAgent);
+  try {
+    var data = navigator.userAgentData;
+    set("uad", data ? data.brands.map(function (b) { return b.brand + "/" + b.version; }).join(",") + " mobile=" + data.mobile + " " + data.platform : "none");
+  } catch (e) { set("uad", "error"); }
+  set("touch", navigator.maxTouchPoints);
+  set("hover", matchMedia("(hover: hover)").matches);
+  set("finePointer", matchMedia("(pointer: fine)").matches);
+  set("dpr", window.devicePixelRatio);
+  set("size", innerWidth + "x" + innerHeight);
+  set("visible", document.visibilityState);
+  set("webdriver", navigator.webdriver);
+  set("cookies", navigator.cookieEnabled);
+  set("deviceMemory", navigator.deviceMemory);
+  set("credentials", !!navigator.credentials);
+  set("webgpu", !!navigator.gpu);
+  set("mse", !!window.MediaSource);
+
+  // Video and audio formats
+  [
+    ["h264", 'video/mp4; codecs="avc1.4d401f"'],
+    ["aac", 'audio/mp4; codecs="mp4a.40.2"'],
+    ["vp9", 'video/webm; codecs="vp9"'],
+    ["vp9hd", 'video/webm; codecs="vp09.00.51.08.01.01.01.01.00"'],
+    ["opus", 'audio/webm; codecs="opus"'],
+    ["av1", 'video/mp4; codecs="av01.0.08M.08"'],
+    ["hevc", 'video/mp4; codecs="hvc1.1.6.L93.B0"']
+  ].forEach(function (t) {
+    var ok = false;
+    try { ok = !!window.MediaSource && MediaSource.isTypeSupported(t[1]); } catch (e) { }
+    set(t[0], ok);
+  });
+
+  // Sound without a click first: "running" means pages may start playing with sound by themselves
+  try {
+    var audio = new (window.AudioContext || window.webkitAudioContext)();
+    set("audioStart", audio.state);
+    setTimeout(function () { set("audioLater", audio.state); audio.close(); }, 2000);
+  } catch (e) { set("audioStart", "error"); }
+
+  // Widevine, which some videos need
+  set("widevine", "checking");
+  try {
+    navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
+      initDataTypes: ["cenc", "webm"],
+      videoCapabilities: [{ contentType: 'video/webm; codecs="vp9"' }, { contentType: 'video/mp4; codecs="avc1.42E01E"' }]
+    }]).then(function () { set("widevine", true); }, function () { set("widevine", false); });
+  } catch (e) { set("widevine", "error"); }
+
+  // YouTube's player from both of its sites, muted, so it can start by itself
+  var players = [
+    { key: "nocookie", element: "p1", host: "https://www.youtube-nocookie.com" },
+    { key: "youtube", element: "p2", host: "https://www.youtube.com" }
+  ];
+  players.forEach(function (p) {
+    set(p.key + "States", "");
+    set(p.key + "Errors", "");
+    set(p.key + "Time", 0);
+    set(p.key + "Quality", "");
+  });
+  set("api", "loading");
+
+  window.onYouTubeIframeAPIReady = function () {
+    set("api", "ready@" + secs());
+    players.forEach(function (p) {
+      p.player = new YT.Player(p.element, {
+        host: p.host,
+        width: 320,
+        height: 180,
+        videoId: video,
+        playerVars: { autoplay: 1, mute: 1, playsinline: 1, rel: 0 },
+        events: {
+          onReady: function () {
+            add(p.key + "States", "ready@" + secs());
+            try { p.player.mute(); p.player.playVideo(); } catch (e) { }
+          },
+          onStateChange: function (e) { add(p.key + "States", e.data + "@" + secs()); },
+          onError: function (e) { add(p.key + "Errors", e.data + "@" + secs()); }
+        }
+      });
+    });
+  };
+  var api = document.createElement("script");
+  api.src = "https://www.youtube.com/iframe_api";
+  api.onerror = function () { set("api", "failed"); };
+  document.head.appendChild(api);
+
+  // Every 5 seconds: how far each player has got, then show and record it all
+  var timer = setInterval(report, 5000);
+  function report() {
+    players.forEach(function (p) {
+      var player = p.player;
+      if (!player || !player.getCurrentTime) return;
+      try {
+        set(p.key + "Time", Math.round(player.getCurrentTime() * 10) / 10);
+        set(p.key + "Quality", player.getPlaybackQuality() + " loaded=" + Math.round(player.getVideoLoadedFraction() * 1000) / 1000);
+      } catch (e) { }
+    });
+    var elapsed = secs();
+    var done = elapsed >= RUN_SECONDS;
+    set("visibleNow", document.visibilityState);
+    set("at", elapsed + (done ? " done" : ""));
+    document.getElementById("out").textContent = order.map(function (k) { return k + ": " + results[k]; }).join("\n");
+    location.replace("#" + order.map(function (k) { return k + "=" + encodeURIComponent(String(results[k])); }).join("&"));
+    if (done) {
+      clearInterval(timer);
+      players.forEach(function (p) { try { p.player.pauseVideo(); } catch (e) { } });
+    }
+  }
+  report();
+})();
+</script>
+</body>
+</html>
